@@ -3,35 +3,22 @@
 namespace App\Http\Controllers;
 
 use App\Models\Commande;
+use App\Services\CommandeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class CommandeController extends Controller
 {
+    public function __construct(private CommandeService $service)
+    {
+    }
+
     public function index(Request $request): JsonResponse
     {
-        $query = Commande::with('fournisseur:id,nom');
-
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('numero', 'like', "%{$search}%")
-                  ->orWhereHas('fournisseur', function ($f) use ($search) {
-                      $f->where('nom', 'like', "%{$search}%");
-                  });
-            });
-        }
-
-        if ($request->filled('statut')) {
-            $query->where('statut', $request->statut);
-        }
-
-        if ($request->filled('fournisseur_id')) {
-            $query->where('fournisseur_id', $request->fournisseur_id);
-        }
-
-        $commandes = $query->orderByDesc('date_commande')
-            ->paginate($request->get('per_page', 10));
+        $commandes = $this->service->lister(
+            $request->only(['search', 'statut', 'fournisseur_id']),
+            (int) $request->get('per_page', 10)
+        );
 
         return response()->json($commandes);
     }
@@ -47,19 +34,14 @@ class CommandeController extends Controller
             'remarques' => 'nullable|string',
         ]);
 
-        $data['user_id'] = $request->user()->id;
-        $data['numero'] = $this->genererNumero();
+        $commande = $this->service->creer($data, $request->user()->id);
 
-        $commande = Commande::create($data);
-
-        return response()->json($commande->load('fournisseur:id,nom'), 201);
+        return response()->json($commande, 201);
     }
 
     public function show(Commande $commande): JsonResponse
     {
-        return response()->json(
-            $commande->load(['fournisseur', 'user:id,name,role', 'receptions', 'factures'])
-        );
+        return response()->json($this->service->afficher($commande));
     }
 
     public function update(Request $request, Commande $commande): JsonResponse
@@ -73,23 +55,13 @@ class CommandeController extends Controller
             'remarques' => 'nullable|string',
         ]);
 
-        $commande->update($data);
-
-        return response()->json($commande->load('fournisseur:id,nom'));
+        return response()->json($this->service->modifier($commande, $data));
     }
 
     public function destroy(Commande $commande): JsonResponse
     {
-        $commande->delete();
+        $this->service->supprimer($commande);
 
         return response()->json(['message' => 'Commande supprimée.']);
-    }
-
-    private function genererNumero(): string
-    {
-        $annee = now()->year;
-        $dernier = Commande::whereYear('created_at', $annee)->count() + 1;
-
-        return sprintf('CMD-%d-%04d', $annee, $dernier);
     }
 }

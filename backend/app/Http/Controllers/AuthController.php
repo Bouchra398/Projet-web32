@@ -2,14 +2,16 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
+use App\Services\AuthService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    public function __construct(private AuthService $service)
+    {
+    }
+
     public function register(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -19,13 +21,7 @@ class AuthController extends Controller
             'role' => 'required|in:acheteur,magasinier,comptable',
         ]);
 
-        $user = User::create($data);
-        $token = $user->createToken('auth_token')->plainTextToken;
-
-        return response()->json([
-            'user' => $user,
-            'token' => $token,
-        ], 201);
+        return response()->json($this->service->inscrire($data), 201);
     }
 
     public function login(Request $request): JsonResponse
@@ -35,25 +31,14 @@ class AuthController extends Controller
             'password' => 'required|string',
         ]);
 
-        $user = User::where('email', $data['email'])->first();
-
-        if (! $user || ! Hash::check($data['password'], $user->password)) {
-            throw ValidationException::withMessages([
-                'email' => ['Email ou mot de passe incorrect.'],
-            ]);
-        }
-
-        $token = $user->createToken('auth_token')->plainTextToken;
-
-        return response()->json([
-            'user' => $user,
-            'token' => $token,
-        ]);
+        return response()->json(
+            $this->service->connecter($data['email'], $data['password'])
+        );
     }
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()->delete();
+        $this->service->deconnecter($request->user());
 
         return response()->json(['message' => 'Déconnexion réussie.']);
     }
