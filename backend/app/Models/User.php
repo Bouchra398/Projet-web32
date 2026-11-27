@@ -41,4 +41,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(Reception::class);
     }
+
+    public function paiements(): HasMany
+    {
+        return $this->hasMany(Paiement::class);
+    }
 }

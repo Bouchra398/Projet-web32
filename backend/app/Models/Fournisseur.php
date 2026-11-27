@@ -28,4 +28,9 @@ class Fournisseur extends Model
     {
         return $this->hasMany(Facture::class);
     }
+
+    public function produits(): HasMany
+    {
+        return $this->hasMany(Produit::class);
+    }
 }

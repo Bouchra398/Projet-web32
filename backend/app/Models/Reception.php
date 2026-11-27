@@ -38,4 +38,9 @@ class Reception extends Model
     {
         return $this->hasMany(Facture::class);
     }
+
+    public function lignes(): HasMany
+    {
+        return $this->hasMany(LigneReception::class);
+    }
 }

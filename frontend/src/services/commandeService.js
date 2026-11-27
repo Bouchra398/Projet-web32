@@ -30,6 +30,18 @@ const commandeService = {
     });
     return data.data;
   },
+
+  async listerProduits() {
+    const { data } = await api.get('/produits', {
+      params: { per_page: 200, statut: 'actif' },
+    });
+    return data.data;
+  },
+
+  async listerTypesProduits() {
+    const { data } = await api.get('/types-produits');
+    return data;
+  },
 };
 
 export default commandeService;

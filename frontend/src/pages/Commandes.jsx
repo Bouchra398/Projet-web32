@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import commandeService from '../services/commandeService';
+import { peutGerer } from '../utils/roles';
 
 const STATUTS = {
   brouillon: { label: 'Brouillon', classe: 'info' },
@@ -8,14 +10,20 @@ const STATUTS = {
   annulee: { label: 'Annulée', classe: 'danger' },
 };
 
-const formulaireVide = {
+const ligneVide = () => ({
+  produit_id: '',
+  quantite: 1,
+  prix_unitaire: '',
+});
+
+const formulaireVide = () => ({
   fournisseur_id: '',
   date_commande: new Date().toISOString().slice(0, 10),
   date_livraison_prevue: '',
   statut: 'brouillon',
   montant_total: '',
   remarques: '',
-};
+});
 
 const formatMontant = (valeur) =>
   Number(valeur || 0).toLocaleString('fr-FR', {
@@ -27,8 +35,13 @@ const formatDate = (valeur) =>
   valeur ? new Date(valeur).toLocaleDateString('fr-FR') : '-';
 
 export default function Commandes() {
+  const { user } = useAuth();
+  const canManage = peutGerer(user?.role, 'commandes');
+  const showMontant = user?.role !== 'magasinier';
   const [liste, setListe] = useState([]);
   const [fournisseurs, setFournisseurs] = useState([]);
+  const [produits, setProduits] = useState([]);
+  const [typesProduits, setTypesProduits] = useState([]);
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
   const [search, setSearch] = useState('');
   const [statut, setStatut] = useState('');
@@ -40,15 +53,26 @@ export default function Commandes() {
   const [modalOuvert, setModalOuvert] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(formulaireVide);
+  const [lignes, setLignes] = useState([ligneVide()]);
+  const [typeProduitFiltre, setTypeProduitFiltre] = useState('');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    commandeService
-      .listerFournisseurs()
-      .then(setFournisseurs)
-      .catch(() => setError('Impossible de charger les fournisseurs.'));
-  }, []);
+    if (!canManage) return;
+
+    Promise.all([
+      commandeService.listerFournisseurs(),
+      commandeService.listerProduits(),
+      commandeService.listerTypesProduits(),
+    ])
+      .then(([listeFournisseurs, listeProduits, listeTypes]) => {
+        setFournisseurs(listeFournisseurs);
+        setProduits(listeProduits);
+        setTypesProduits(listeTypes);
+      })
+      .catch(() => setError('Impossible de charger les fournisseurs ou produits.'));
+  }, [refresh, canManage]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -83,7 +107,9 @@ export default function Commandes() {
 
   const ouvrirCreation = () => {
     setEditId(null);
-    setForm(formulaireVide);
+    setForm(formulaireVide());
+    setLignes([ligneVide()]);
+    setTypeProduitFiltre('');
     setFormError('');
     setModalOuvert(true);
   };
@@ -98,6 +124,16 @@ export default function Commandes() {
       montant_total: commande.montant_total,
       remarques: commande.remarques || '',
     });
+    setLignes(
+      commande.lignes?.length > 0
+        ? commande.lignes.map((l) => ({
+            produit_id: String(l.produit_id),
+            quantite: l.quantite,
+            prix_unitaire: l.prix_unitaire,
+          }))
+        : []
+    );
+    setTypeProduitFiltre('');
     setFormError('');
     setModalOuvert(true);
   };
@@ -106,16 +142,72 @@ export default function Commandes() {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
+  const ajouterLigne = () => {
+    setLignes((prev) => [...prev, ligneVide()]);
+  };
+
+  const supprimerLigne = (index) => {
+    setLignes((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const changerLigne = (index, champ, valeur) => {
+    setLignes((prev) =>
+      prev.map((ligne, i) => {
+        if (i !== index) return ligne;
+        if (champ === 'produit_id') {
+          const produit = produits.find((p) => String(p.id) === String(valeur));
+          return {
+            ...ligne,
+            produit_id: valeur,
+            prix_unitaire: produit ? produit.prix_reference : '',
+          };
+        }
+        return { ...ligne, [champ]: valeur };
+      })
+    );
+  };
+
+  const lignesValides = lignes.filter((l) => l.produit_id);
+  const totalCalcule = lignesValides.reduce(
+    (acc, l) => acc + Number(l.quantite || 0) * Number(l.prix_unitaire || 0),
+    0
+  );
+
+  const produitsDisponiblesPourLigne = (produitActuelId) => {
+    return produits.filter((p) => {
+      if (String(p.id) === String(produitActuelId)) return true;
+      if (typeProduitFiltre && String(p.type_produit_id) !== String(typeProduitFiltre)) {
+        return false;
+      }
+      return true;
+    });
+  };
+
   const enregistrer = async (e) => {
     e.preventDefault();
     setFormError('');
+
+    if (!editId && lignesValides.length === 0 && !form.montant_total) {
+      setFormError('Veuillez choisir au moins un produit pour la commande.');
+      return;
+    }
+
     setSaving(true);
 
     const payload = {
       ...form,
       date_livraison_prevue: form.date_livraison_prevue || null,
       remarques: form.remarques || null,
+      montant_total: lignesValides.length > 0 ? totalCalcule : form.montant_total,
     };
+
+    if (lignesValides.length > 0 || editId) {
+      payload.lignes = lignesValides.map((l) => ({
+        produit_id: Number(l.produit_id),
+        quantite: Number(l.quantite || 1),
+        prix_unitaire: l.prix_unitaire !== '' ? Number(l.prix_unitaire) : null,
+      }));
+    }
 
     try {
       if (editId) {
@@ -160,9 +252,13 @@ export default function Commandes() {
           <h1>Commandes</h1>
           <p>{meta.total} commande(s) enregistrée(s)</p>
         </div>
-        <button className="btn btn-inline" onClick={ouvrirCreation}>
-          + Nouvelle commande
-        </button>
+        {canManage ? (
+          <button className="btn btn-inline" onClick={ouvrirCreation}>
+            + Nouvelle commande
+          </button>
+        ) : (
+          <span className="badge info">Consultation (lecture seule)</span>
+        )}
       </div>
 
       <div className="panel">
@@ -170,7 +266,7 @@ export default function Commandes() {
           <input
             className="search-input"
             type="text"
-            placeholder="Rechercher par numéro ou fournisseur..."
+            placeholder="Rechercher par numéro, fournisseur ou produit..."
             value={search}
             onChange={changerRecherche}
           />
@@ -192,17 +288,18 @@ export default function Commandes() {
               <tr>
                 <th>Numéro</th>
                 <th>Fournisseur</th>
+                <th>Produits choisis</th>
                 <th>Date</th>
                 <th>Livraison prévue</th>
-                <th>Montant</th>
+                {showMontant && <th>Montant</th>}
                 <th>Statut</th>
-                <th>Actions</th>
+                {canManage && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan="7" className="muted">
+                  <td colSpan={6 + (showMontant ? 1 : 0) + (canManage ? 1 : 0)} className="muted">
                     Chargement...
                   </td>
                 </tr>
@@ -210,7 +307,7 @@ export default function Commandes() {
 
               {!loading && liste.length === 0 && (
                 <tr>
-                  <td colSpan="7" className="muted">
+                  <td colSpan={6 + (showMontant ? 1 : 0) + (canManage ? 1 : 0)} className="muted">
                     Aucune commande trouvée.
                   </td>
                 </tr>
@@ -223,30 +320,49 @@ export default function Commandes() {
                       <strong>{c.numero}</strong>
                     </td>
                     <td>{c.fournisseur?.nom || '-'}</td>
+                    <td>
+                      {c.lignes && c.lignes.length > 0 ? (
+                        <div className="product-chips">
+                          {c.lignes.slice(0, 2).map((l) => (
+                            <span className="product-chip" key={l.id}>
+                              <span>
+                                {l.quantite}× {l.produit?.designation}
+                              </span>
+                              {l.produit?.type_produit?.nom && (
+                                <span className="type-tag">{l.produit.type_produit.nom}</span>
+                              )}
+                            </span>
+                          ))}
+                          {c.lignes.length > 2 && (
+                            <small className="muted">
+                              + {c.lignes.length - 2} autre(s) produit(s)
+                            </small>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="muted">-</span>
+                      )}
+                    </td>
                     <td>{formatDate(c.date_commande)}</td>
                     <td>{formatDate(c.date_livraison_prevue)}</td>
-                    <td>{formatMontant(c.montant_total)}</td>
+                    {showMontant && <td>{formatMontant(c.montant_total)}</td>}
                     <td>
                       <span className={'badge ' + (STATUTS[c.statut]?.classe || 'info')}>
                         {STATUTS[c.statut]?.label || c.statut}
                       </span>
                     </td>
-                    <td>
-                      <div className="actions">
-                        <button
-                          className="btn-sm edit"
-                          onClick={() => ouvrirModification(c)}
-                        >
-                          Modifier
-                        </button>
-                        <button
-                          className="btn-sm delete"
-                          onClick={() => supprimer(c)}
-                        >
-                          Supprimer
-                        </button>
-                      </div>
-                    </td>
+                    {canManage && (
+                      <td>
+                        <div className="actions">
+                          <button className="btn-sm edit" onClick={() => ouvrirModification(c)}>
+                            Modifier
+                          </button>
+                          <button className="btn-sm delete" onClick={() => supprimer(c)}>
+                            Supprimer
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
             </tbody>
@@ -276,14 +392,14 @@ export default function Commandes() {
 
       {modalOuvert && (
         <div className="modal-overlay" onClick={() => setModalOuvert(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal modal-lg" onClick={(e) => e.stopPropagation()}>
             <h2>{editId ? 'Modifier la commande' : 'Nouvelle commande'}</h2>
 
             {formError && <div className="error-msg">{formError}</div>}
 
             <form onSubmit={enregistrer}>
               <div className="form-grid">
-                <div className="form-group full">
+                <div className="form-group">
                   <label htmlFor="fournisseur_id">Fournisseur</label>
                   <select
                     id="fournisseur_id"
@@ -296,6 +412,17 @@ export default function Commandes() {
                     {fournisseurs.map((f) => (
                       <option key={f.id} value={f.id}>
                         {f.nom}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="statut">Statut</label>
+                  <select id="statut" name="statut" value={form.statut} onChange={changerChamp}>
+                    {Object.entries(STATUTS).map(([cle, s]) => (
+                      <option key={cle} value={cle}>
+                        {s.label}
                       </option>
                     ))}
                   </select>
@@ -323,38 +450,123 @@ export default function Commandes() {
                     onChange={changerChamp}
                   />
                 </div>
+              </div>
 
-                <div className="form-group">
-                  <label htmlFor="montant_total">Montant total (MAD)</label>
-                  <input
-                    id="montant_total"
-                    name="montant_total"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.montant_total}
-                    onChange={changerChamp}
-                    required
-                  />
+              <div className="order-lines-box">
+                <div className="order-lines-header">
+                  <strong>Produits souhaités par l'acheteur</strong>
+                  <div className="order-lines-tools">
+                    <select
+                      className="select-sm"
+                      value={typeProduitFiltre}
+                      onChange={(e) => setTypeProduitFiltre(e.target.value)}
+                      title="Filtrer les produits par type"
+                    >
+                      <option value="">Tous les types de produit</option>
+                      {typesProduits.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.nom}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" className="btn-sm edit" onClick={ajouterLigne}>
+                      + Ajouter un produit
+                    </button>
+                  </div>
                 </div>
 
-                <div className="form-group">
-                  <label htmlFor="statut">Statut</label>
-                  <select
-                    id="statut"
-                    name="statut"
-                    value={form.statut}
-                    onChange={changerChamp}
-                  >
-                    {Object.entries(STATUTS).map(([cle, s]) => (
-                      <option key={cle} value={cle}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {produits.length === 0 ? (
+                  <p className="muted" style={{ margin: '6px 0', fontSize: 13 }}>
+                    Aucun produit actif enregistré. Ajoutez d'abord des produits dans l'onglet
+                    Produits.
+                  </p>
+                ) : lignes.length === 0 ? (
+                  <p className="muted" style={{ margin: '6px 0', fontSize: 13 }}>
+                    Aucun produit sélectionné. Cliquez sur « + Ajouter un produit ».
+                  </p>
+                ) : (
+                  lignes.map((ligne, index) => {
+                    const sousTotal =
+                      Number(ligne.quantite || 0) * Number(ligne.prix_unitaire || 0);
+                    const options = produitsDisponiblesPourLigne(ligne.produit_id);
 
-                <div className="form-group full">
+                    return (
+                      <div className="order-line-row" key={index}>
+                        <select
+                          value={ligne.produit_id}
+                          onChange={(e) => changerLigne(index, 'produit_id', e.target.value)}
+                          required
+                        >
+                          <option value="">Choisir un produit...</option>
+                          {options.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              [{p.type_produit?.nom || 'Sans type'}] {p.designation} (
+                              {Number(p.prix_reference).toFixed(2)} MAD / {p.unite})
+                            </option>
+                          ))}
+                        </select>
+
+                        <input
+                          type="number"
+                          min="1"
+                          value={ligne.quantite}
+                          onChange={(e) => changerLigne(index, 'quantite', e.target.value)}
+                          title="Quantité"
+                          required
+                        />
+
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={ligne.prix_unitaire}
+                          onChange={(e) => changerLigne(index, 'prix_unitaire', e.target.value)}
+                          placeholder="Prix unit."
+                          title="Prix unitaire (MAD)"
+                          required
+                        />
+
+                        <span className="order-line-subtotal">{formatMontant(sousTotal)}</span>
+
+                        <button
+                          type="button"
+                          className="order-line-remove"
+                          onClick={() => supprimerLigne(index)}
+                          title="Retirer cette ligne"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+
+                <div className="order-total-bar">
+                  <span>Montant total calculé</span>
+                  <strong>
+                    {formatMontant(lignesValides.length > 0 ? totalCalcule : form.montant_total)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="form-grid">
+                {lignesValides.length === 0 && (
+                  <div className="form-group">
+                    <label htmlFor="montant_total">Montant total (MAD)</label>
+                    <input
+                      id="montant_total"
+                      name="montant_total"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.montant_total}
+                      onChange={changerChamp}
+                      required
+                    />
+                  </div>
+                )}
+
+                <div className={'form-group' + (lignesValides.length > 0 ? ' full' : '')}>
                   <label htmlFor="remarques">Remarques</label>
                   <input
                     id="remarques"

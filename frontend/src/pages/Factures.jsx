@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react';
 import factureService from '../services/factureService';
+import paiementService from '../services/paiementService';
 
 const STATUTS = {
   en_attente: { label: 'En attente', classe: 'warning' },
   payee: { label: 'Payée', classe: 'success' },
   en_retard: { label: 'En retard', classe: 'danger' },
   annulee: { label: 'Annulée', classe: 'info' },
+};
+
+const MODES_PAIEMENT = {
+  virement: 'Virement bancaire',
+  cheque: 'Chèque',
+  especes: 'Espèces',
+  carte: 'Carte bancaire',
 };
 
 const formulaireVide = {
@@ -45,6 +53,17 @@ export default function Factures() {
   const [form, setForm] = useState(formulaireVide);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const [factureAPayer, setFactureAPayer] = useState(null);
+  const [paiementForm, setPaiementForm] = useState(() => ({
+    date_paiement: new Date().toISOString().slice(0, 10),
+    montant: '',
+    mode_paiement: 'virement',
+    reference: '',
+    remarques: '',
+  }));
+  const [paiementError, setPaiementError] = useState('');
+  const [savingPaiement, setSavingPaiement] = useState(false);
 
   useEffect(() => {
     Promise.all([factureService.listerCommandes(), factureService.listerReceptions()])
@@ -109,6 +128,20 @@ export default function Factures() {
     setModalOuvert(true);
   };
 
+  const ouvrirPaiement = (facture) => {
+    const paye = Number(facture.montant_paye || 0);
+    const reste = Math.max(0, Number(facture.montant_ttc || 0) - paye);
+    setFactureAPayer(facture);
+    setPaiementForm({
+      date_paiement: new Date().toISOString().slice(0, 10),
+      montant: reste.toFixed(2),
+      mode_paiement: 'virement',
+      reference: '',
+      remarques: '',
+    });
+    setPaiementError('');
+  };
+
   const changerChamp = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
@@ -121,6 +154,7 @@ export default function Factures() {
       commande_id: id,
       reception_id: '',
       fournisseur_id: commande ? commande.fournisseur_id : '',
+      montant_ht: !editId && commande ? commande.montant_total : form.montant_ht,
     });
   };
 
@@ -159,6 +193,35 @@ export default function Factures() {
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const enregistrerPaiement = async (e) => {
+    e.preventDefault();
+    setPaiementError('');
+    setSavingPaiement(true);
+
+    try {
+      await paiementService.creer({
+        facture_id: factureAPayer.id,
+        date_paiement: paiementForm.date_paiement,
+        montant: paiementForm.montant,
+        mode_paiement: paiementForm.mode_paiement,
+        reference: paiementForm.reference || null,
+        remarques: paiementForm.remarques || null,
+        statut: 'valide',
+      });
+      setFactureAPayer(null);
+      setRefresh((n) => n + 1);
+    } catch (err) {
+      const erreurs = err.response?.data?.errors;
+      setPaiementError(
+        erreurs
+          ? Object.values(erreurs).flat()[0]
+          : err.response?.data?.message || 'Paiement impossible.'
+      );
+    } finally {
+      setSavingPaiement(false);
     }
   };
 
@@ -221,6 +284,7 @@ export default function Factures() {
                 <th>Date</th>
                 <th>Échéance</th>
                 <th>Total TTC</th>
+                <th>Payé / Reste</th>
                 <th>Statut</th>
                 <th>Actions</th>
               </tr>
@@ -228,7 +292,7 @@ export default function Factures() {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan="8" className="muted">
+                  <td colSpan="9" className="muted">
                     Chargement...
                   </td>
                 </tr>
@@ -236,46 +300,56 @@ export default function Factures() {
 
               {!loading && liste.length === 0 && (
                 <tr>
-                  <td colSpan="8" className="muted">
+                  <td colSpan="9" className="muted">
                     Aucune facture trouvée.
                   </td>
                 </tr>
               )}
 
               {!loading &&
-                liste.map((f) => (
-                  <tr key={f.id}>
-                    <td>
-                      <strong>{f.numero}</strong>
-                    </td>
-                    <td>{f.fournisseur?.nom || '-'}</td>
-                    <td>{f.commande?.numero || '-'}</td>
-                    <td>{formatDate(f.date_facture)}</td>
-                    <td>{formatDate(f.date_echeance)}</td>
-                    <td>{formatMontant(f.montant_ttc)}</td>
-                    <td>
-                      <span className={'badge ' + (STATUTS[f.statut]?.classe || 'info')}>
-                        {STATUTS[f.statut]?.label || f.statut}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="actions">
-                        <button
-                          className="btn-sm edit"
-                          onClick={() => ouvrirModification(f)}
-                        >
-                          Modifier
-                        </button>
-                        <button
-                          className="btn-sm delete"
-                          onClick={() => supprimer(f)}
-                        >
-                          Supprimer
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                liste.map((f) => {
+                  const paye = Number(f.montant_paye || 0);
+                  const reste = Math.max(0, Number(f.montant_ttc || 0) - paye);
+
+                  return (
+                    <tr key={f.id}>
+                      <td>
+                        <strong>{f.numero}</strong>
+                      </td>
+                      <td>{f.fournisseur?.nom || '-'}</td>
+                      <td>{f.commande?.numero || '-'}</td>
+                      <td>{formatDate(f.date_facture)}</td>
+                      <td>{formatDate(f.date_echeance)}</td>
+                      <td>{formatMontant(f.montant_ttc)}</td>
+                      <td>
+                        <div>{formatMontant(paye)}</div>
+                        {reste > 0 && (
+                          <small className="muted">Reste : {formatMontant(reste)}</small>
+                        )}
+                      </td>
+                      <td>
+                        <span className={'badge ' + (STATUTS[f.statut]?.classe || 'info')}>
+                          {STATUTS[f.statut]?.label || f.statut}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="actions">
+                          {f.statut !== 'payee' && f.statut !== 'annulee' && (
+                            <button className="btn-sm pay" onClick={() => ouvrirPaiement(f)}>
+                              Payer
+                            </button>
+                          )}
+                          <button className="btn-sm edit" onClick={() => ouvrirModification(f)}>
+                            Modifier
+                          </button>
+                          <button className="btn-sm delete" onClick={() => supprimer(f)}>
+                            Supprimer
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
             </tbody>
           </table>
         </div>
@@ -322,7 +396,7 @@ export default function Factures() {
                     <option value="">Choisir une commande</option>
                     {commandes.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.numero} - {c.fournisseur?.nom}
+                        {c.numero} - {c.fournisseur?.nom} ({formatMontant(c.montant_total)})
                       </option>
                     ))}
                   </select>
@@ -399,12 +473,7 @@ export default function Factures() {
 
                 <div className="form-group">
                   <label htmlFor="statut">Statut</label>
-                  <select
-                    id="statut"
-                    name="statut"
-                    value={form.statut}
-                    onChange={changerChamp}
-                  >
+                  <select id="statut" name="statut" value={form.statut} onChange={changerChamp}>
                     {Object.entries(STATUTS).map(([cle, s]) => (
                       <option key={cle} value={cle}>
                         {s.label}
@@ -429,6 +498,123 @@ export default function Factures() {
                 </button>
                 <button className="btn btn-inline" type="submit" disabled={saving}>
                   {saving ? 'Enregistrement...' : 'Enregistrer'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {factureAPayer && (
+        <div className="modal-overlay" onClick={() => setFactureAPayer(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Payer la facture {factureAPayer.numero}</h2>
+
+            <div className="summary-box">
+              <div>
+                <span>Fournisseur</span>
+                <strong>{factureAPayer.fournisseur?.nom || '-'}</strong>
+              </div>
+              <div>
+                <span>Total TTC</span>
+                <strong>{formatMontant(factureAPayer.montant_ttc)}</strong>
+              </div>
+              <div>
+                <span>Reste à payer</span>
+                <strong>
+                  {formatMontant(
+                    Math.max(
+                      0,
+                      Number(factureAPayer.montant_ttc || 0) -
+                        Number(factureAPayer.montant_paye || 0)
+                    )
+                  )}
+                </strong>
+              </div>
+            </div>
+
+            {paiementError && <div className="error-msg">{paiementError}</div>}
+
+            <form onSubmit={enregistrerPaiement}>
+              <div className="form-grid">
+                <div className="form-group">
+                  <label htmlFor="p_date">Date de paiement</label>
+                  <input
+                    id="p_date"
+                    type="date"
+                    value={paiementForm.date_paiement}
+                    onChange={(e) =>
+                      setPaiementForm({ ...paiementForm, date_paiement: e.target.value })
+                    }
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="p_montant">Montant (MAD)</label>
+                  <input
+                    id="p_montant"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={paiementForm.montant}
+                    onChange={(e) =>
+                      setPaiementForm({ ...paiementForm, montant: e.target.value })
+                    }
+                    required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="p_mode">Mode de paiement</label>
+                  <select
+                    id="p_mode"
+                    value={paiementForm.mode_paiement}
+                    onChange={(e) =>
+                      setPaiementForm({ ...paiementForm, mode_paiement: e.target.value })
+                    }
+                  >
+                    {Object.entries(MODES_PAIEMENT).map(([cle, label]) => (
+                      <option key={cle} value={cle}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="p_ref">Référence (n° chèque / virement)</label>
+                  <input
+                    id="p_ref"
+                    value={paiementForm.reference}
+                    onChange={(e) =>
+                      setPaiementForm({ ...paiementForm, reference: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div className="form-group full">
+                  <label htmlFor="p_remarques">Remarques</label>
+                  <input
+                    id="p_remarques"
+                    value={paiementForm.remarques}
+                    onChange={(e) =>
+                      setPaiementForm({ ...paiementForm, remarques: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn-sm cancel"
+                  onClick={() => setFactureAPayer(null)}
+                >
+                  Annuler
+                </button>
+                <button className="btn btn-inline" type="submit" disabled={savingPaiement}>
+                  {savingPaiement ? 'Validation...' : 'Confirmer le paiement'}
                 </button>
               </div>
             </form>

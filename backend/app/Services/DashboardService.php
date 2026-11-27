@@ -5,24 +5,93 @@ namespace App\Services;
 use App\Models\Commande;
 use App\Models\Facture;
 use App\Models\Fournisseur;
+use App\Models\Paiement;
+use App\Models\Produit;
 use App\Models\Reception;
+use App\Models\TypeProduit;
 use Illuminate\Support\Facades\DB;
 
 class DashboardService
 {
-    public function statistiques(): array
+    public function statistiques(?string $role = null): array
+    {
+        if ($role === 'magasinier') {
+            return $this->statsMagasinier();
+        }
+
+        if ($role === 'comptable') {
+            return $this->statsComptable();
+        }
+
+        return $this->statsAcheteur();
+    }
+
+    private function statsAcheteur(): array
     {
         return [
+            'role' => 'acheteur',
             'total_fournisseurs' => Fournisseur::count(),
             'fournisseurs_actifs' => Fournisseur::where('statut', 'actif')->count(),
+            'total_produits' => Produit::count(),
+            'total_types_produits' => TypeProduit::count(),
+            'total_commandes' => Commande::count(),
+            'total_receptions' => Reception::count(),
+            'commandes_en_cours' => Commande::whereIn('statut', ['brouillon', 'envoyee'])->count(),
+            'montant_commandes' => (float) Commande::sum('montant_total'),
+            'commandes_par_statut' => $this->compterParStatut(Commande::class),
+            'top_fournisseurs' => $this->topFournisseurs(),
+        ];
+    }
+
+    private function statsMagasinier(): array
+    {
+        $commandesARecevoir = Commande::with('fournisseur:id,nom')
+            ->withCount('lignes')
+            ->where('statut', 'envoyee')
+            ->orderBy('date_livraison_prevue')
+            ->take(6)
+            ->get(['id', 'numero', 'fournisseur_id', 'date_commande', 'date_livraison_prevue', 'statut']);
+
+        return [
+            'role' => 'magasinier',
+            'total_produits' => Produit::where('statut', 'actif')->count(),
+            'total_commandes' => Commande::count(),
+            'commandes_a_recevoir_count' => Commande::where('statut', 'envoyee')->count(),
+            'commandes_recues' => Commande::where('statut', 'recue')->count(),
+            'total_receptions' => Reception::count(),
+            'receptions_completes' => Reception::where('statut', 'complete')->count(),
+            'receptions_partielles_ou_refusees' => Reception::whereIn('statut', ['partielle', 'refusee'])->count(),
+            'receptions_par_statut' => $this->compterParStatut(Reception::class),
+            'commandes_a_recevoir' => $commandesARecevoir,
+        ];
+    }
+
+    private function statsComptable(): array
+    {
+        $facturesImpayees = Facture::whereIn('statut', ['en_attente', 'en_retard'])
+            ->with('fournisseur:id,nom')
+            ->withSum(['paiements as montant_paye' => fn ($q) => $q->where('statut', 'valide')], 'montant')
+            ->orderBy('date_echeance')
+            ->get(['id', 'numero', 'fournisseur_id', 'date_facture', 'date_echeance', 'montant_ttc', 'statut']);
+
+        $montantImpaye = $facturesImpayees->sum(function ($facture) {
+            return max(0, round((float) $facture->montant_ttc - (float) ($facture->montant_paye ?? 0), 2));
+        });
+
+        return [
+            'role' => 'comptable',
+            'total_fournisseurs' => Fournisseur::count(),
             'total_commandes' => Commande::count(),
             'total_receptions' => Reception::count(),
             'total_factures' => Facture::count(),
-            'montant_commandes' => (float) Commande::sum('montant_total'),
+            'factures_en_attente' => Facture::whereIn('statut', ['en_attente', 'en_retard'])->count(),
+            'factures_payees' => Facture::where('statut', 'payee')->count(),
+            'total_paiements' => Paiement::where('statut', 'valide')->count(),
             'montant_factures_ttc' => (float) Facture::sum('montant_ttc'),
-            'montant_impaye' => (float) Facture::whereIn('statut', ['en_attente', 'en_retard'])->sum('montant_ttc'),
-            'commandes_par_statut' => $this->compterParStatut(Commande::class),
+            'montant_paye' => (float) Paiement::where('statut', 'valide')->sum('montant'),
+            'montant_impaye' => round($montantImpaye, 2),
             'factures_par_statut' => $this->compterParStatut(Facture::class),
+            'factures_a_regler' => $facturesImpayees->take(6)->values(),
             'top_fournisseurs' => $this->topFournisseurs(),
         ];
     }

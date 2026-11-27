@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import fournisseurService from '../services/fournisseurService';
+import { peutGerer } from '../utils/roles';
 
 const formulaireVide = {
   nom: '',
@@ -11,6 +13,8 @@ const formulaireVide = {
 };
 
 export default function Fournisseurs() {
+  const { user } = useAuth();
+  const canManage = peutGerer(user?.role, 'fournisseurs');
   const [liste, setListe] = useState([]);
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
   const [search, setSearch] = useState('');
@@ -132,9 +136,13 @@ export default function Fournisseurs() {
           <h1>Fournisseurs</h1>
           <p>{meta.total} fournisseur(s) enregistré(s)</p>
         </div>
-        <button className="btn btn-inline" onClick={ouvrirCreation}>
-          + Nouveau fournisseur
-        </button>
+        {canManage ? (
+          <button className="btn btn-inline" onClick={ouvrirCreation}>
+            + Nouveau fournisseur
+          </button>
+        ) : (
+          <span className="badge info">Consultation (lecture seule)</span>
+        )}
       </div>
 
       <div className="panel">
@@ -164,13 +172,13 @@ export default function Fournisseurs() {
                 <th>Téléphone</th>
                 <th>Ville</th>
                 <th>Statut</th>
-                <th>Actions</th>
+                {canManage && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan="6" className="muted">
+                  <td colSpan={canManage ? 6 : 5} className="muted">
                     Chargement...
                   </td>
                 </tr>
@@ -178,7 +186,7 @@ export default function Fournisseurs() {
 
               {!loading && liste.length === 0 && (
                 <tr>
-                  <td colSpan="6" className="muted">
+                  <td colSpan={canManage ? 6 : 5} className="muted">
                     Aucun fournisseur trouvé.
                   </td>
                 </tr>
@@ -202,22 +210,24 @@ export default function Fournisseurs() {
                         {f.statut}
                       </span>
                     </td>
-                    <td>
-                      <div className="actions">
-                        <button
-                          className="btn-sm edit"
-                          onClick={() => ouvrirModification(f)}
-                        >
-                          Modifier
-                        </button>
-                        <button
-                          className="btn-sm delete"
-                          onClick={() => supprimer(f)}
-                        >
-                          Supprimer
-                        </button>
-                      </div>
-                    </td>
+                    {canManage && (
+                      <td>
+                        <div className="actions">
+                          <button
+                            className="btn-sm edit"
+                            onClick={() => ouvrirModification(f)}
+                          >
+                            Modifier
+                          </button>
+                          <button
+                            className="btn-sm delete"
+                            onClick={() => supprimer(f)}
+                          >
+                            Supprimer
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
             </tbody>

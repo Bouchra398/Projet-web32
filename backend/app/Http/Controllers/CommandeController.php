@@ -30,8 +30,12 @@ class CommandeController extends Controller
             'date_commande' => 'required|date',
             'date_livraison_prevue' => 'nullable|date|after_or_equal:date_commande',
             'statut' => 'nullable|in:brouillon,envoyee,recue,annulee',
-            'montant_total' => 'required|numeric|min:0',
+            'montant_total' => 'nullable|numeric|min:0',
             'remarques' => 'nullable|string',
+            'lignes' => 'nullable|array',
+            'lignes.*.produit_id' => 'required|exists:produits,id',
+            'lignes.*.quantite' => 'required|integer|min:1',
+            'lignes.*.prix_unitaire' => 'nullable|numeric|min:0',
         ]);
 
         $commande = $this->service->creer($data, $request->user()->id);
@@ -51,8 +55,12 @@ class CommandeController extends Controller
             'date_commande' => 'required|date',
             'date_livraison_prevue' => 'nullable|date|after_or_equal:date_commande',
             'statut' => 'nullable|in:brouillon,envoyee,recue,annulee',
-            'montant_total' => 'required|numeric|min:0',
+            'montant_total' => 'nullable|numeric|min:0',
             'remarques' => 'nullable|string',
+            'lignes' => 'nullable|array',
+            'lignes.*.produit_id' => 'required|exists:produits,id',
+            'lignes.*.quantite' => 'required|integer|min:1',
+            'lignes.*.prix_unitaire' => 'nullable|numeric|min:0',
         ]);
 
         return response()->json($this->service->modifier($commande, $data));

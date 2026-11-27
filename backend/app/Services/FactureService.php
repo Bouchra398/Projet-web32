@@ -11,7 +11,8 @@ class FactureService
 
     public function lister(array $filtres, int $parPage = 10): LengthAwarePaginator
     {
-        $query = Facture::with('fournisseur:id,nom', 'commande:id,numero');
+        $query = Facture::with('fournisseur:id,nom', 'commande:id,numero')
+            ->withSum(['paiements as montant_paye' => fn ($q) => $q->where('statut', 'valide')], 'montant');
 
         if (! empty($filtres['search'])) {
             $search = $filtres['search'];
@@ -47,7 +48,7 @@ class FactureService
 
     public function afficher(Facture $facture): Facture
     {
-        return $facture->load(['fournisseur', 'commande', 'reception']);
+        return $facture->load(['fournisseur', 'commande', 'reception', 'paiements']);
     }
 
     public function modifier(Facture $facture, array $data): Facture

@@ -1,18 +1,22 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { peutVoirPage } from '../utils/roles';
 import Icon from './Icon';
 
 const liens = [
   { to: '/', label: 'Tableau de bord', icon: 'dashboard' },
   { to: '/fournisseurs', label: 'Fournisseurs', icon: 'fournisseurs' },
+  { to: '/produits', label: 'Produits', icon: 'produits' },
   { to: '/commandes', label: 'Commandes', icon: 'commandes' },
   { to: '/receptions', label: 'Réceptions', icon: 'receptions' },
   { to: '/factures', label: 'Factures', icon: 'factures' },
+  { to: '/paiements', label: 'Paiements', icon: 'paiements' },
 ];
 
 export default function Layout() {
   const { user, logout } = useAuth();
   const initiale = user?.name?.charAt(0).toUpperCase() || '?';
+  const liensVisibles = liens.filter((lien) => peutVoirPage(user?.role, lien.to));
 
   return (
     <div className="app">
@@ -26,7 +30,7 @@ export default function Layout() {
         </div>
 
         <nav className="menu">
-          {liens.map((lien) => (
+          {liensVisibles.map((lien) => (
             <NavLink
               key={lien.to}
               to={lien.to}

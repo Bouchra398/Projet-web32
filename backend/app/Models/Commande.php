@@ -47,4 +47,9 @@ class Commande extends Model
     {
         return $this->hasMany(Facture::class);
     }
+
+    public function lignes(): HasMany
+    {
+        return $this->hasMany(CommandeProduit::class);
+    }
 }

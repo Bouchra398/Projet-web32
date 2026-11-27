@@ -30,6 +30,10 @@ class ReceptionController extends Controller
             'date_reception' => 'required|date',
             'statut' => 'nullable|in:partielle,complete,refusee',
             'remarques' => 'nullable|string',
+            'lignes' => 'nullable|array',
+            'lignes.*.ligne_commande_id' => 'required|exists:commande_lignes,id',
+            'lignes.*.quantite_recue' => 'required|integer|min:0',
+            'lignes.*.etat' => 'nullable|in:conforme,partielle,endommagee,manquante',
         ]);
 
         $reception = $this->service->creer($data, $request->user()->id);
@@ -49,6 +53,10 @@ class ReceptionController extends Controller
             'date_reception' => 'required|date',
             'statut' => 'nullable|in:partielle,complete,refusee',
             'remarques' => 'nullable|string',
+            'lignes' => 'nullable|array',
+            'lignes.*.ligne_commande_id' => 'required|exists:commande_lignes,id',
+            'lignes.*.quantite_recue' => 'required|integer|min:0',
+            'lignes.*.etat' => 'nullable|in:conforme,partielle,endommagee,manquante',
         ]);
 
         return response()->json($this->service->modifier($reception, $data));
