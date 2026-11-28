@@ -448,6 +448,7 @@ export default function Commandes() {
                     type="date"
                     value={form.date_livraison_prevue}
                     onChange={changerChamp}
+                    min={form.date_commande || undefined}
                   />
                 </div>
               </div>

@@ -440,6 +440,7 @@ export default function Factures() {
                     type="date"
                     value={form.date_echeance}
                     onChange={changerChamp}
+                    min={form.date_facture || undefined}
                   />
                 </div>
 
