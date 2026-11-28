@@ -1,7 +1,7 @@
 export const ROLES_PAGES = {
-  acheteur: ['/', '/fournisseurs', '/produits', '/commandes', '/receptions'],
-  magasinier: ['/', '/commandes', '/produits', '/receptions'],
-  comptable: ['/', '/fournisseurs', '/commandes', '/receptions', '/factures', '/paiements'],
+  acheteur: ['/', '/fournisseurs', '/produits', '/commandes', '/receptions', '/profil'],
+  magasinier: ['/', '/commandes', '/produits', '/receptions', '/profil'],
+  comptable: ['/', '/fournisseurs', '/commandes', '/receptions', '/factures', '/paiements', '/profil'],
 };
 
 export const ROLES_GESTION = {

@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { peutVoirPage } from '../utils/roles';
 import Icon from './Icon';
@@ -15,6 +15,7 @@ const liens = [
 
 export default function Layout() {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const initiale = user?.name?.charAt(0).toUpperCase() || '?';
   const liensVisibles = liens.filter((lien) => peutVoirPage(user?.role, lien.to));
 
@@ -46,11 +47,17 @@ export default function Layout() {
         </nav>
 
         <div className="user-card">
-          <div className="avatar">{initiale}</div>
-          <div className="user-info">
-            <strong>{user?.name}</strong>
-            <small>{user?.role}</small>
-          </div>
+          <button
+            className="user-card-inner"
+            onClick={() => navigate('/profil')}
+            title="Mon profil"
+          >
+            <div className="avatar">{initiale}</div>
+            <div className="user-info">
+              <strong>{user?.name}</strong>
+              <small>{user?.role}</small>
+            </div>
+          </button>
           <button className="logout-btn" onClick={logout} title="Déconnexion">
             <Icon name="logout" size={18} />
           </button>

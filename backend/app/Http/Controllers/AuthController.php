@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\AuthService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
@@ -46,5 +47,35 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         return response()->json($request->user());
+    }
+
+    /**
+     * Mettre à jour le profil de l'utilisateur connecté.
+     */
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $data = $request->validate([
+            'name'                  => 'sometimes|required|string|max:255',
+            'email'                 => 'sometimes|required|email|unique:users,email,' . $user->id,
+            'current_password'      => 'sometimes|required|string',
+            'password'              => 'sometimes|required|string|min:6|confirmed',
+        ]);
+
+        // Vérification de l'ancien mot de passe si changement demandé
+        if (isset($data['password'])) {
+            if (!Hash::check($data['current_password'] ?? '', $user->password)) {
+                return response()->json(['message' => 'Mot de passe actuel incorrect.'], 422);
+            }
+            $user->password = Hash::make($data['password']);
+        }
+
+        if (isset($data['name']))  $user->name  = $data['name'];
+        if (isset($data['email'])) $user->email = $data['email'];
+
+        $user->save();
+
+        return response()->json(['message' => 'Profil mis à jour.', 'user' => $user]);
     }
 }

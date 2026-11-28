@@ -11,6 +11,7 @@ import Receptions from './pages/Receptions';
 import Factures from './pages/Factures';
 import Produits from './pages/Produits';
 import Paiements from './pages/Paiements';
+import Profil from './pages/Profil';
 
 export default function App() {
   return (
@@ -25,6 +26,7 @@ export default function App() {
         }
       >
         <Route path="/" element={<Dashboard />} />
+        <Route path="/profil" element={<Profil />} />
         <Route
           path="/fournisseurs"
           element={

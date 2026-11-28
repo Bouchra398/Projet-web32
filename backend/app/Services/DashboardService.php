@@ -28,6 +28,20 @@ class DashboardService
 
     private function statsAcheteur(): array
     {
+        // Commandes par mois (6 derniers mois)
+        $commandesParMois = Commande::select(
+            DB::raw("DATE_FORMAT(date_commande, '%Y-%m') as mois"),
+            DB::raw('COUNT(*) as total'),
+            DB::raw('SUM(montant_total) as montant')
+        )
+            ->where('date_commande', '>=', now()->subMonths(6))
+            ->groupBy('mois')
+            ->orderBy('mois')
+            ->get();
+
+        // Répartition commandes par statut
+        $commandesParStatut = $this->compterParStatut(Commande::class);
+
         return [
             'role' => 'acheteur',
             'total_fournisseurs' => Fournisseur::count(),
@@ -38,7 +52,8 @@ class DashboardService
             'total_receptions' => Reception::count(),
             'commandes_en_cours' => Commande::whereIn('statut', ['brouillon', 'envoyee'])->count(),
             'montant_commandes' => (float) Commande::sum('montant_total'),
-            'commandes_par_statut' => $this->compterParStatut(Commande::class),
+            'commandes_par_statut' => $commandesParStatut,
+            'commandes_par_mois' => $commandesParMois,
             'top_fournisseurs' => $this->topFournisseurs(),
         ];
     }
@@ -52,6 +67,19 @@ class DashboardService
             ->take(6)
             ->get(['id', 'numero', 'fournisseur_id', 'date_commande', 'date_livraison_prevue', 'statut']);
 
+        // Réceptions par mois (6 derniers mois)
+        $receptionsParMois = Reception::select(
+            DB::raw("DATE_FORMAT(date_reception, '%Y-%m') as mois"),
+            DB::raw('COUNT(*) as total')
+        )
+            ->where('date_reception', '>=', now()->subMonths(6))
+            ->groupBy('mois')
+            ->orderBy('mois')
+            ->get();
+
+        // Répartition réceptions par statut
+        $receptionsParStatut = $this->compterParStatut(Reception::class);
+
         return [
             'role' => 'magasinier',
             'total_produits' => Produit::where('statut', 'actif')->count(),
@@ -61,7 +89,8 @@ class DashboardService
             'total_receptions' => Reception::count(),
             'receptions_completes' => Reception::where('statut', 'complete')->count(),
             'receptions_partielles_ou_refusees' => Reception::whereIn('statut', ['partielle', 'refusee'])->count(),
-            'receptions_par_statut' => $this->compterParStatut(Reception::class),
+            'receptions_par_statut' => $receptionsParStatut,
+            'receptions_par_mois' => $receptionsParMois,
             'commandes_a_recevoir' => $commandesARecevoir,
         ];
     }
@@ -78,6 +107,27 @@ class DashboardService
             return max(0, round((float) $facture->montant_ttc - (float) ($facture->montant_paye ?? 0), 2));
         });
 
+        // Paiements par mois (6 derniers mois)
+        $paiementsParMois = Paiement::select(
+            DB::raw("DATE_FORMAT(date_paiement, '%Y-%m') as mois"),
+            DB::raw('COUNT(*) as total'),
+            DB::raw('SUM(montant) as montant')
+        )
+            ->where('statut', 'valide')
+            ->where('date_paiement', '>=', now()->subMonths(6))
+            ->groupBy('mois')
+            ->orderBy('mois')
+            ->get();
+
+        // Répartition factures par statut
+        $facturesParStatut = $this->compterParStatut(Facture::class);
+
+        // Répartition paiements par mode
+        $paiementsParMode = Paiement::where('statut', 'valide')
+            ->select('mode_paiement', DB::raw('COUNT(*) as total'), DB::raw('SUM(montant) as montant'))
+            ->groupBy('mode_paiement')
+            ->get();
+
         return [
             'role' => 'comptable',
             'total_fournisseurs' => Fournisseur::count(),
@@ -90,7 +140,9 @@ class DashboardService
             'montant_factures_ttc' => (float) Facture::sum('montant_ttc'),
             'montant_paye' => (float) Paiement::where('statut', 'valide')->sum('montant'),
             'montant_impaye' => round($montantImpaye, 2),
-            'factures_par_statut' => $this->compterParStatut(Facture::class),
+            'factures_par_statut' => $facturesParStatut,
+            'paiements_par_mois' => $paiementsParMois,
+            'paiements_par_mode' => $paiementsParMode,
             'factures_a_regler' => $facturesImpayees->take(6)->values(),
             'top_fournisseurs' => $this->topFournisseurs(),
         ];

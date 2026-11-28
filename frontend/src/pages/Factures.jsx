@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import factureService from '../services/factureService';
 import paiementService from '../services/paiementService';
+import { exporterFacturePDF, exporterListeFacturesPDF } from '../utils/pdfExport';
+import Icon from '../components/Icon';
 
 const STATUTS = {
   en_attente: { label: 'En attente', classe: 'warning' },
@@ -248,9 +250,18 @@ export default function Factures() {
           <h1>Factures</h1>
           <p>{meta.total} facture(s) enregistrée(s)</p>
         </div>
-        <button className="btn btn-inline" onClick={ouvrirCreation}>
-          + Nouvelle facture
-        </button>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => exporterListeFacturesPDF(liste)}
+            title="Exporter toute la liste en PDF"
+          >
+            <Icon name="download" size={16} /> Export PDF
+          </button>
+          <button className="btn btn-inline" onClick={ouvrirCreation}>
+            + Nouvelle facture
+          </button>
+        </div>
       </div>
 
       <div className="panel">
@@ -341,6 +352,14 @@ export default function Factures() {
                           )}
                           <button className="btn-sm edit" onClick={() => ouvrirModification(f)}>
                             Modifier
+                          </button>
+                          <button
+                            className="btn-sm"
+                            style={{ background: '#6366f1', color: '#fff' }}
+                            onClick={() => exporterFacturePDF(f)}
+                            title="Télécharger PDF"
+                          >
+                            PDF
                           </button>
                           <button className="btn-sm delete" onClick={() => supprimer(f)}>
                             Supprimer

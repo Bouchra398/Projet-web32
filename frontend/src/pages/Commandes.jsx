@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import commandeService from '../services/commandeService';
 import { peutGerer } from '../utils/roles';
+import { exporterCommandePDF, exporterListeCommandesPDF } from '../utils/pdfExport';
+import Icon from '../components/Icon';
 
 const STATUTS = {
   brouillon: { label: 'Brouillon', classe: 'info' },
@@ -252,13 +254,22 @@ export default function Commandes() {
           <h1>Commandes</h1>
           <p>{meta.total} commande(s) enregistrée(s)</p>
         </div>
-        {canManage ? (
-          <button className="btn btn-inline" onClick={ouvrirCreation}>
-            + Nouvelle commande
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => exporterListeCommandesPDF(liste)}
+            title="Exporter la liste en PDF"
+          >
+            <Icon name="download" size={16} /> Export PDF
           </button>
-        ) : (
-          <span className="badge info">Consultation (lecture seule)</span>
-        )}
+          {canManage ? (
+            <button className="btn btn-inline" onClick={ouvrirCreation}>
+              + Nouvelle commande
+            </button>
+          ) : (
+            <span className="badge info">Consultation (lecture seule)</span>
+          )}
+        </div>
       </div>
 
       <div className="panel">
@@ -356,6 +367,14 @@ export default function Commandes() {
                         <div className="actions">
                           <button className="btn-sm edit" onClick={() => ouvrirModification(c)}>
                             Modifier
+                          </button>
+                          <button
+                            className="btn-sm"
+                            style={{ background: '#6366f1', color: '#fff' }}
+                            onClick={() => exporterCommandePDF(c)}
+                            title="Télécharger PDF"
+                          >
+                            PDF
                           </button>
                           <button className="btn-sm delete" onClick={() => supprimer(c)}>
                             Supprimer
